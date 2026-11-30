@@ -162,6 +162,21 @@ func ProbeTunAdapterWithBaseline(deviceName string, baseline map[uint64]struct{}
 		return info, err
 	}
 
+	best, found := selectNewWintunAdapter(addrs, baseline)
+	if !found {
+		return info, err
+	}
+
+	best.Routes = probeTunRoutes(best.Luid, best.IfIndex)
+	if !best.Up {
+		return best, fmt.Errorf("%w: %s（启动后新建的 Wintun 适配器，尚未 Up）", ErrTunAdapterNotReady, best.Summary())
+	}
+	return best, nil
+}
+
+// selectNewWintunAdapter 在「基线里没有 + 描述像 Wintun」的适配器里挑一块（Up 优先）。
+// 抽成纯函数是为了可单测：这条兜底判据关系到"Ignored→卡启动中"的老毛病会不会回来。
+func selectNewWintunAdapter(addrs []adapterEntry, baseline map[uint64]struct{}) (TunAdapterInfo, bool) {
 	var best TunAdapterInfo
 	found := false
 	for _, a := range addrs {
@@ -184,15 +199,7 @@ func ProbeTunAdapterWithBaseline(deviceName string, baseline map[uint64]struct{}
 			best, found = candidate, true
 		}
 	}
-	if !found {
-		return info, err
-	}
-
-	best.Routes = probeTunRoutes(best.Luid, best.IfIndex)
-	if !best.Up {
-		return best, fmt.Errorf("%w: %s（启动后新建的 Wintun 适配器，尚未 Up）", ErrTunAdapterNotReady, best.Summary())
-	}
-	return best, nil
+	return best, found
 }
 
 // looksLikeWintunAdapter 判断描述是否属于 Wintun 建出来的隧道网卡（含 mips 的默认描述）。
