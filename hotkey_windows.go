@@ -47,6 +47,35 @@ func (a *App) reportHotkeyFailure(format string, args ...any) {
 // hotkeyQuitAccelerator 是退出程序的全局热键（等价 v2 的 MOD_CONTROL|MOD_ALT + VK_Q）。
 const hotkeyQuitAccelerator = "Ctrl+Alt+Q"
 
+// hotkeyQuitConfirmWindow 是热键退出的二次确认窗口：第一次按键只提示，窗口期内再按一次才退出。
+const hotkeyQuitConfirmWindow = 3 * time.Second
+
+var hotkeyQuitArmedAt time.Time
+
+// confirmHotkeyQuit 把一次热键按下变成「先提示、再确认」两步，避免误触直接断网。
+func (a *App) confirmHotkeyQuit() {
+	now := time.Now()
+	if !hotkeyQuitArmedAt.IsZero() && now.Sub(hotkeyQuitArmedAt) <= hotkeyQuitConfirmWindow {
+		hotkeyQuitArmedAt = time.Time{}
+		a.safeQuit()
+		return
+	}
+
+	hotkeyQuitArmedAt = now
+	a.logApp("info", "[Hotkey] 已按下 %s，请在 %s 内再按一次确认退出", hotkeyQuitAccelerator, hotkeyQuitConfirmWindow)
+	if a == nil || a.core == nil {
+		return
+	}
+	if events := a.core.GetEvents(); events != nil {
+		events.Emit(appcore.EventNotification, appcore.Notification{
+			Level:   "info",
+			Code:    "HOTKEY_QUIT_ARMED",
+			Message: fmt.Sprintf("%s 已按下：%d 秒内再按一次即退出", hotkeyQuitAccelerator, int(hotkeyQuitConfirmWindow.Seconds())),
+			Source:  "hotkey",
+		})
+	}
+}
+
 // startHotkeyWorker 注册全局退出热键。
 //
 // v3 的 GlobalShortcutManager 内部保证 RegisterHotKey 在主线程执行：
@@ -63,8 +92,9 @@ func (a *App) startHotkeyWorker(ctx context.Context) {
 	}
 
 	if err := wailsApp.GlobalShortcut.Register(hotkeyQuitAccelerator, func() {
-		// 回调在框架的独立 goroutine 中执行，保持与 v2 一致的异步退出。
-		go a.safeQuit()
+		// 回调在框架的独立 goroutine 中执行。
+		// 这是全局热键：误触一下就会断掉代理与隧道，所以要求 3 秒内按两次。
+		go a.confirmHotkeyQuit()
 	}); err != nil {
 		a.reportHotkeyFailure("全局热键 %s 注册失败（可能已被其它程序占用）: %v", hotkeyQuitAccelerator, err)
 		return
