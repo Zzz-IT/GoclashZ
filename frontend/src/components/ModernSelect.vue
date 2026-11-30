@@ -92,10 +92,13 @@ const updatePosition = () => {
     zIndex: '10001',
     maxHeight: dropMaxHeight.value + 'px',
   };
-  // 定位基准从"父元素的 100%"变成视口，宽度必须显式写回，
-  // 否则 min-width:100% 会按整屏算。
+  // 定位基准从"父元素的 100%"变成视口，宽度必须显式写回。
+  // 注意三个都要写：min-width 的优先级高于 max-width，只写 width/max-width 时
+  // CSS 里的 `min-width: 100%`（position:fixed 下等于整个视口宽度）会赢，
+  // 浮层被撑成整窗宽、又靠 right 右对齐，选项开头就溢出到屏幕外。
   if (wFull) {
     style.width = rect.width + 'px';
+    style.minWidth = rect.width + 'px';
     style.maxWidth = rect.width + 'px';
   } else {
     style.minWidth = rect.width + 'px';
@@ -262,7 +265,10 @@ onUnmounted(() => {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  min-width: 100%;
+  /* 不能写 min-width: 100%：浮层是 position:fixed（见 updatePosition()），
+     这里的 100% 会按视口宽度解析，把面板撑成整屏宽，选项文字整段跑到屏幕左侧外面。
+     宽度一律由 updatePosition() 按触发器实测宽度内联写入。 */
+  min-width: 0;
   width: max-content;
   max-width: 340px;
   background-color: var(--surface);
@@ -300,6 +306,8 @@ onUnmounted(() => {
 .option-label {
   font-size: 0.85rem;
   font-weight: 600;
+  /* 面板宽度由触发器决定，超长的选项文案必须自己换行，不能再把面板顶宽 */
+  overflow-wrap: anywhere;
 }
 
 /* 原来写 var(--text-dim)，但这个变量全项目从未定义过，声明无效，
