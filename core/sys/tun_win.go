@@ -3,19 +3,23 @@
 package sys
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 	"unsafe"
 
 	"goclashz/core/utils"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 func GetWintunPath() string {
@@ -364,4 +368,134 @@ func sockaddrToIP(sa windows.RawSockaddrInet) net.IP {
 	default:
 		return nil
 	}
+}
+
+// ================= Wintun 幽灵设备清理（唯一的写操作，且只针对幽灵节点） =================
+//
+// 内核如果在「Wintun 正在注册设备节点」的途中被结束，会留下一个 CM_PROB_PHANTOM 节点：
+// 注册表 HKLM\SYSTEM\CurrentControlSet\Enum\SWD\WINTUN\{GUID} 里有，设备本体并不存在。
+// 之后每次 WintunCreateAdapter 撞到它都直接返回 ERROR_FILE_NOT_FOUND，内核打印
+// "configure tun interface: The system cannot find the file specified"；重装程序、
+// 在设备管理器里删适配器都不会清掉它，表现为 TUN 永久起不来。
+//
+// 安全边界（必须守住）：
+//   - 只用 cfgmgr32 的 CM_Get_DevNode_Status 判定 CM_PROB_PHANTOM，**只删幽灵节点**；
+//     真实存在（哪怕是 Down）的适配器一律不碰，避免把正在工作的网卡删掉。
+//   - 只认 FriendlyName 命中本程序 device 名或 "Meta Tunnel" 的节点，别的软件的 Wintun 设备不动。
+//   - 单个节点 5s 超时、总量上限 8 个，避免 pnputil 卡住把重启流程一起拖死。
+const (
+	wintunEnumKeyPath = `SYSTEM\CurrentControlSet\Enum\SWD\WINTUN`
+	// cmProbPhantom 是设备"只存在于注册表、本体不存在"的问题码（CM_PROB_PHANTOM）。
+	cmProbPhantom = 24
+	// cmLocateDevNodePhantom 让 CM_Locate_DevNode 能找到幽灵节点。
+	cmLocateDevNodePhantom = 0x00000001
+	// purgeDeviceTimeout / purgeDeviceLimit 限制清理的耗时上限。
+	purgeDeviceTimeout = 5 * time.Second
+	purgeDeviceLimit   = 8
+)
+
+var (
+	cfgmgr32DLL            = windows.NewLazySystemDLL("cfgmgr32.dll")
+	procCMLocateDevNodeW   = cfgmgr32DLL.NewProc("CM_Locate_DevNodeW")
+	procCMGetDevNodeStatus = cfgmgr32DLL.NewProc("CM_Get_DevNode_Status")
+)
+
+// PurgePhantomWintunDevices 清理本程序残留的 Wintun 幽灵设备节点，返回清理成功的个数。
+// 只应在「适配器确实缺失、准备重启内核」时调用。
+func PurgePhantomWintunDevices(deviceName string) (int, error) {
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, wintunEnumKeyPath, registry.READ)
+	if err != nil {
+		if errors.Is(err, registry.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	defer key.Close()
+
+	ids, err := key.ReadSubKeyNames(-1)
+	if err != nil {
+		return 0, err
+	}
+
+	removed := 0
+	var firstErr error
+	for _, id := range ids {
+		if removed >= purgeDeviceLimit {
+			break
+		}
+		instanceID := `SWD\WINTUN\` + id
+		if !isOwnWintunDeviceName(key, id, deviceName) || !isPhantomDevice(instanceID) {
+			continue
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), purgeDeviceTimeout)
+		cmd := exec.CommandContext(ctx, "pnputil.exe", "/remove-device", instanceID)
+		utils.HideCommandWindow(cmd, 0)
+		err := cmd.Run()
+		cancel()
+		if err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("移除幽灵设备 %s 失败: %w", instanceID, err)
+			}
+			continue
+		}
+		removed++
+	}
+	return removed, firstErr
+}
+
+// isOwnWintunDeviceName 判断一个 SWD\WINTUN 子键是不是本程序留下的设备节点（不看存在性）。
+func isOwnWintunDeviceName(parent registry.Key, id, deviceName string) bool {
+	sub, err := registry.OpenKey(parent, id, registry.READ)
+	if err != nil {
+		return false
+	}
+	defer sub.Close()
+
+	friendly, _, err := sub.GetStringValue("FriendlyName")
+	if err != nil {
+		return false
+	}
+	friendly = strings.ToLower(strings.TrimSpace(friendly))
+	if friendly == "" {
+		return false
+	}
+
+	// 适配器名可能带后缀（如 GOCLASHZT），与 ProbeTunAdapter 的前缀匹配保持一致。
+	if name := strings.ToLower(strings.TrimSpace(deviceName)); name != "" && strings.HasPrefix(friendly, name) {
+		return true
+	}
+	for _, hint := range tunAdapterStrongDescriptionHints {
+		if strings.Contains(friendly, hint) {
+			return true
+		}
+	}
+	return false
+}
+
+// isPhantomDevice 用 cfgmgr32 判定设备实例是否只是幽灵节点（CM_PROB_PHANTOM）。
+// 定位失败（设备其实在、或权限不足）一律返回 false —— 宁可少删，不可错删。
+func isPhantomDevice(instanceID string) bool {
+	idPtr, err := windows.UTF16PtrFromString(instanceID)
+	if err != nil {
+		return false
+	}
+	var devInst uint32
+	if cr, _, _ := procCMLocateDevNodeW.Call(
+		uintptr(unsafe.Pointer(&devInst)),
+		uintptr(unsafe.Pointer(idPtr)),
+		uintptr(cmLocateDevNodePhantom),
+	); cr != 0 {
+		return false
+	}
+	var status, problem uint32
+	if cr, _, _ := procCMGetDevNodeStatus.Call(
+		uintptr(unsafe.Pointer(&status)),
+		uintptr(unsafe.Pointer(&problem)),
+		uintptr(devInst),
+		0,
+	); cr != 0 {
+		return false
+	}
+	return problem == cmProbPhantom
 }

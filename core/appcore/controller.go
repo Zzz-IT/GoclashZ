@@ -1300,30 +1300,17 @@ func (c *Controller) waitForTunAdapter(ctx context.Context) error {
 	deadline := time.Now().Add(timeout)
 
 	var lastErr error
-	var absentSince time.Time
 	for {
 		if info, err := c.probeTunActual(); err == nil {
 			c.logInfo("TUN 适配器已就绪: %s", info.Summary())
 			return nil
 		} else {
+			/* 这里不再区分"设备不存在"和"存在但没 Up"：
+			   提前收尾的唯一价值是比 tunAdapterReadyTimeout 早几秒返回，而那个更短的阈值
+			   会把内核杀在 Wintun 注册设备节点的中途（2026-12-01 事故）。现在统一等满预算，
+			   "设备确实不存在"由静默阶梯（tunLadderMissingRestartAfter）在更长的时间尺度上
+			   处理，并在重启前清掉残留节点。tunProbeMissing 仍由 probeTunActual 维护。 */
 			lastErr = err
-			/* 设备"根本不存在"和"存在但没 Up"要分开：
-			   前者等下去不会有结果（内核没建出网卡），这里提前收尾，让上层尽快重启内核；
-			   后者（Down）才是驱动/路由仍在初始化，继续按预算轮询。 */
-			if errors.Is(err, sys.ErrTunAdapterNotFound) {
-				if absentSince.IsZero() {
-					absentSince = time.Now()
-				} else if time.Since(absentSince) >= tunAdapterAbsentAbortAfter {
-					c.mu.Lock()
-					c.tunProbeOK = false
-					c.tunProbeMissing = true
-					c.mu.Unlock()
-					return fmt.Errorf("TUN 适配器缺失超过 %s（内核未创建设备），提前结束等待以触发重启: %w",
-						tunAdapterAbsentAbortAfter, lastErr)
-				}
-			} else {
-				absentSince = time.Time{}
-			}
 		}
 
 		if time.Now().After(deadline) {
@@ -1413,19 +1400,21 @@ const (
 
 	// tunLadderMissingRestartAfter 是"设备根本不存在"这一档的重启阈值。
 	//
-	// 设备缺失说明内核这次没建出 TUN 网卡，继续等（L1）或等满 40s（L2）都不会自己好；
-	// 实测重启内核后 1 秒内就能建出来（2026-11-18：23:14:53 重启 → 23:14:54 就绪）。
-	// 取 5s 是为了给内核启动 + wintun 初始化留基本余量，又不至于让用户干等。
-	tunLadderMissingRestartAfter = 5 * time.Second
+	// 设备缺失说明内核这次没建出 TUN 网卡，继续等（L1）或等满 40s（L2）都不会自己好，
+	// 所以这一档要重启内核。但阈值不能贴着正常启动时间取：历史日志里正常的一次
+	// 「内核已通过 Helper 启动 → 适配器就绪」是 3.9~4.0s，冷启动（首次安装、杀软正在
+	// 扫 60MB 的 clash.exe、配置体量大）会明显超过它。5s 会把内核杀在 Wintun 正在
+	// 注册设备节点的中途，留下 CM_PROB_PHANTOM 幽灵节点，之后每次创建网卡都返回
+	// ERROR_FILE_NOT_FOUND —— 表现就是 TUN 永久起不来（2026-12-01 事故）。
+	tunLadderMissingRestartAfter = 25 * time.Second
 
-	// tunAdapterAbsentAbortAfter 是同步等待路径上"确认设备缺失后提前收尾"的阈值：
-	// 不再硬等满 tunAdapterReadyTimeout（20s），让调用方尽早转入重启流程。
-	tunAdapterAbsentAbortAfter = 5 * time.Second
 	// tunLadderWaitBudget 是 L1 有界等待的预算。
 	tunLadderWaitBudget = 5 * time.Second
 	// configSwitchTunWaitBudget 是配置切换事务里等待 TUN 适配器的预算：
-	// 事务是用户同步路径，不能按默认 20s 死等（没等到交给静默阶梯收敛）。
-	configSwitchTunWaitBudget = 5 * time.Second
+	// 事务是用户同步路径，UI 只给 25s，不能按默认 20s 死等（没等到交给静默阶梯收敛）。
+	// 12s 覆盖了正常冷启动（实测 3.9~4.0s）并留出余量，又不会被 WebView2 那边的 25s 预算吃掉；
+	// 超时只是"这次没等到"，意图保留，由后台 Reconcile 继续。
+	configSwitchTunWaitBudget = 12 * time.Second
 )
 
 // escalateTunReadinessIfNeeded 在内核已按 TUN 模式运行、但真实适配器迟迟未就绪时，
@@ -1454,8 +1443,9 @@ func (c *Controller) escalateTunReadinessIfNeeded() {
 	c.mu.Unlock()
 
 	/* 设备"根本不存在"：等下去不会有结果（内核这次没建出网卡）。
-	     直接跳到 L2 的动作（重启内核），而不是先等满 15s 有界等待 —— 实测重启后 1 秒内即可就绪
+	     直接跳到 L2 的动作（重启内核），而不是先等满 15s 有界等待，重启后通常 1 秒内就绪
 	     （2026-11-18：23:14:53 重启 → 23:14:54 device="GOCLASHZ" up=true）。
+	     阈值 25s 是为了不把内核杀在一次真实的冷启动/设备安装中途（见常量注释）。
 	     只做一次：tunLadderStage 置 2 后本分支不再命中，避免重启风暴。 */
 	c.mu.RLock()
 	missing := c.tunProbeMissing
@@ -1522,6 +1512,14 @@ func (c *Controller) restartCoreForMissingTun() {
 	}
 	ctx, cancel := context.WithTimeout(base, 60*time.Second)
 	defer cancel()
+
+	// 重启前先清掉上一次被中断留下的 Wintun 幽灵节点：只要它还在，重建出来的内核
+	// 依旧会拿到 ERROR_FILE_NOT_FOUND，重启就变成无意义的循环。
+	if n, err := sys.PurgePhantomWintunDevices(c.tunDeviceName()); err != nil {
+		c.logWarn("清理残留 TUN 设备节点失败: %v", err)
+	} else if n > 0 {
+		c.logWarn("已清理 %d 个残留 TUN 设备节点（上次内核在建网卡途中被结束）", n)
+	}
 
 	// RestartCore 只接受 ctx（内部固定 reason="internal"），重启原因记录在下面这行日志里。
 	if err := c.RestartCore(ctx); err != nil {
