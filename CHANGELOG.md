@@ -19,6 +19,8 @@
 
 **mips 栈下 TUN 一直卡在「启动中」** —— mips（mihomo 自研栈）自建的网卡描述是 `Wintun Userspace Tunnel`、名字也不套用 `device`，探测只认 `Meta Tunnel` 就把自家网卡当成"别人的"忽略了；改为「内核启动后新出现的 Wintun 适配器」同样认定为本程序的 TUN。
 
+**mips 失败时提供一键切 gvisor** —— TUN 用 mips、60 秒内（含一次自动重启）仍未建出网卡时，弹一张确认卡片：「切换到 gvisor / 保持 mips」，确认后写入新栈并重启内核。
+
 **弹窗可用键盘关** —— 10 个弹窗补 ESC 关闭、Tab 焦点循环与 `role="dialog"`，关闭后焦点还给原处。
 
 **窗口记住位置与尺寸** —— 隐藏/退出时写 `runtime/window.json`，启动时恢复并按虚拟屏幕范围夹一次。

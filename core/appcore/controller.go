@@ -1508,8 +1508,25 @@ func (c *Controller) escalateTunReadinessIfNeeded() {
 		c.mu.Lock()
 		c.tunLadderStage = 3
 		c.mu.Unlock()
+		/* mips 栈（mihomo 自研 IP 栈）失败时给一条可执行的提示：用户只会在意"能不能上网"，
+		   与其让他自己去找栈设置，不如直接提供"切到 gvisor 再试"的选项。
+		   只在这里（L3：已经自动重启过一次仍失败）才提示，避免把一次慢启动误报成故障。 */
+		if c.tunStackIsMips() {
+			c.notify("warn", "TUN_MIPS_STACK_SUSPECT",
+				"mips 协议栈在 60 秒内没有建出 TUN 网卡，可在 TUN 设置里切换到 gvisor 后重试", "appcore")
+			return
+		}
 		c.notify("warn", "TUN_NOT_READY", "TUN 已开启但网卡迟迟未就绪，正在后台重试；可在首页重试开关或导出诊断包", "appcore")
 	}
+}
+
+// tunStackIsMips 判断当前 TUN 设置是不是 mips 栈（读设置失败一律当作"不是"）。
+func (c *Controller) tunStackIsMips() bool {
+	cfg, err := clash.GetTunConfig()
+	if err != nil || cfg == nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(cfg.Stack), "mips")
 }
 
 // boundedTunWait 是静默阶梯 L1：用自己的短预算再等一次适配器，成功即校正状态。

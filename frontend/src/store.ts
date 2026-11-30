@@ -1139,6 +1139,33 @@ async function setupStore(): Promise<void> {
       return;
     }
 
+    /* mips 栈失败：不是"等等就好"的瞬时问题，但也不该让用户自己去翻设置——
+       直接给一张卡片，点确认就把栈切成 gvisor 并重启内核（SaveTunConfig 内部会重启）。
+       放在 B 类之前，避免它先变成一条一闪而过的 toast。 */
+    if (code === 'TUN_MIPS_STACK_SUSPECT') {
+      const confirmed = await showConfirm(
+        t('overview.tunMipsSwitchMsg'),
+        t('overview.tunMipsSwitchTitle'),
+        false,
+        { confirmText: t('overview.tunMipsSwitchConfirm'), cancelText: t('overview.tunMipsSwitchCancel') }
+      );
+      if (confirmed) {
+        try {
+          const cfg = await App.GetTunConfig();
+          if (cfg) {
+            cfg.stack = 'gvisor';
+            cfg.congestionController = '';
+            await App.SaveTunConfig(cfg);
+            showToast(t('overview.tunMipsSwitchDone'), 'success', { duration: 4200 });
+          }
+        } catch (e: any) {
+          reportError(e, 'notify.tunMipsSwitch');
+          showAlert(t('overview.tunMipsSwitchFailed', { error: displayErrorMessage(e) }), t('common.error'), true);
+        }
+      }
+      return;
+    }
+
     // B 类（toast）：resolver 已把 success/info/warn 与「长连接延迟」都归到这里。
     // C-20：有 code→文案映射的走 t()；未收录的（含动态错误串）仍展示后端原文。
     if (level === 'error') reportError(new Error(message || code), 'notify.' + (code || 'unknown'));
