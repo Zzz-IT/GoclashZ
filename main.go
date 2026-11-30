@@ -428,7 +428,8 @@ func main() {
 		// 但窗口永远不出来"）。
 		app.restoreWindowGeometry()
 		if isSilent {
-			mainWin.Hide()
+			// 与关闭按钮同一条路径：纯 Win32 隐藏，避免启动阶段就去调 WebView2 的可见性接口。
+			sys.HideWindowWin32(uintptr(mainWin.NativeWindow()))
 		}
 	})
 
