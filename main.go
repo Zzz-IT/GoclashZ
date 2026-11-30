@@ -395,9 +395,6 @@ func main() {
 	// 👈 #2：把主窗口引用交给 App，后续所有窗口操作都不再做 GetByName 查找。
 	app.win = mainWin
 
-	// 恢复上次的窗口位置与尺寸（记录缺失/损坏时静默沿用默认值）。
-	app.restoreWindowGeometry()
-
 	// 👈 v3 没有 HideWindowOnClose：拦截关闭事件，取消关闭并隐藏窗口，等价 v2 行为。
 	// 必须用 RegisterHook 而不是 OnWindowEvent：v3.1.0 的 hooks 同步先执行、cancel 能阻断
 	// 框架内部 WindowClosing listener 的销毁；listener 是并发 goroutine，会与销毁竞态。
@@ -425,6 +422,11 @@ func main() {
 		// strength 统一用「背景着色」(GlassTintStrength)：它与 SaveAppBehavior 里的调用保持一致，
 		// 否则启动瞬间与保存后两次 tint alpha 不同，用户会看到一次观感跳变。
 		sys.ApplyWindowGlass(uintptr(mainWin.NativeWindow()), behavior.GlassBlurEnabled, behavior.GlassTintStrength)
+
+		// 恢复上次的窗口位置与尺寸。必须放在 RuntimeReady 之后：SetSize/SetPosition 内部是
+		// InvokeSync，Run() 之前主线程还没有消息泵，调用会永久阻塞在这里（表现为"进程在、
+		// 但窗口永远不出来"）。
+		app.restoreWindowGeometry()
 		if isSilent {
 			mainWin.Hide()
 		}
