@@ -398,9 +398,13 @@ func main() {
 	// 👈 v3 没有 HideWindowOnClose：拦截关闭事件，取消关闭并隐藏窗口，等价 v2 行为。
 	// 必须用 RegisterHook 而不是 OnWindowEvent：v3.1.0 的 hooks 同步先执行、cancel 能阻断
 	// 框架内部 WindowClosing listener 的销毁；listener 是并发 goroutine，会与销毁竞态。
+	//
+	// 隐藏必须走纯 Win32：mainWin.Hide() 内部是 InvokeSync(ShowWindow + WebView2
+	// put_IsVisible)，是跨线程的同步往返，WebView2 一时忙不过来就会把 UI 线程占住数秒，
+	// 窗口被判「未响应」（用户实测点 X 卡死，随后弹"关闭程序/等待程序响应"）。
 	mainWin.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		e.Cancel()
-		mainWin.Hide()
+		sys.HideWindowWin32(uintptr(mainWin.NativeWindow()))
 	})
 
 	// 👈 #4：runtime 加载完成后再兜底隐藏一次。Hidden:isSilent 已在创建期去掉

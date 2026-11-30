@@ -128,9 +128,12 @@ func (a *App) HideMainWindow() {
 		return
 	}
 
-	// v2: runtime.WindowHide
+	// 同主窗口关闭按钮那条路径：必须用纯 Win32 隐藏。
+	// w.Hide() 内部是 InvokeSync(ShowWindow + WebView2 put_IsVisible)，跨线程同步往返，
+	// WebView2 忙时会把 UI 线程占住数秒，窗口就会被判「未响应」。
+	// IsVisible() 读的是真实窗口状态，所以托盘显隐逻辑不受影响。
 	if w := a.mainWindow(); w != nil {
-		w.Hide()
+		sys.HideWindowWin32(uintptr(w.NativeWindow()))
 	}
 }
 

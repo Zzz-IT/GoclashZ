@@ -197,6 +197,19 @@ func SafeHideMainWindowWin32() {
 	if hwnd == 0 {
 		return
 	}
+	HideWindowWin32(hwnd)
+}
+
+// HideWindowWin32 用纯 Win32 直接隐藏指定窗口，不经过 WebView2。
+//
+// 关闭按钮要用它而不是框架的 Window.Hide()：后者内部是 InvokeSync(ShowWindow +
+// WebView2 put_IsVisible(FALSE))，是一次跨线程的同步往返，WebView2 一时不响应就会
+// 把 UI 线程占住数秒，窗口随即被系统判成「未响应」。ShowWindow 本身是毫秒级的，
+// WebView2 的可见性不需要单独关闭——下次 ShowMainWindow 会重新置为可见。
+func HideWindowWin32(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
 
 	// 连续调用 ShowWindow(SW_HIDE)
 	// 第 1 次：消费掉 STARTUPINFO 中的 wShowWindow
