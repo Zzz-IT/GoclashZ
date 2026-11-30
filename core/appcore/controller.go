@@ -129,6 +129,11 @@ type Controller struct {
 	// 旧实现把两者都当"可等"，导致缺设备时白等 15s 静默阶梯（实测界面卡"启动中"46 秒）。
 	tunProbeMissing bool
 
+	// tunBaseline 是内核以 TUN 模式启动**之前**系统里已有的适配器 LUID 集合。
+	// 启动后新出现的 Wintun 适配器即认定为本程序的网卡：mips 栈自建的网卡描述是
+	// "Wintun Userspace Tunnel"、名字也不套用 device，靠描述认不出来（见 sys 层注释）。
+	tunBaseline map[uint64]struct{}
+
 	// TUN 就绪静默阶梯：内核以 TUN 模式运行但适配器迟迟未就绪时的升级状态
 	// （有界等待 → 一次内核重启 → 非阻塞提示），避免「启动中」永久静默。
 	tunLadderSince time.Time
@@ -806,6 +811,14 @@ func (c *Controller) ensureCoreRunningWithDesiredState(ctx context.Context, desi
 		}
 	}
 
+	if desired.Tun {
+		// 启动前采样一次适配器基线：mips 栈建出的网卡描述/名字都与 gvisor 不同，
+		// 「启动后才出现」是本程序 TUN 最可靠的判据（见 sys.ProbeTunAdapterWithBaseline）。
+		c.mu.Lock()
+		c.tunBaseline = sys.TunAdapterBaseline()
+		c.mu.Unlock()
+	}
+
 	behavior := c.Behavior.Get()
 
 	err := clash.BuildRuntimeConfig(desired.ActiveConfig, desired.Mode, behavior.LogLevel, desired.Tun)
@@ -1265,7 +1278,11 @@ func (c *Controller) tunDeviceName() string {
 // probeTunActual 执行一次只读探测，成功时把 ActualTun 置为 true 并记录快照。
 // 返回 error 表示适配器未就绪（未创建 / 未 Up），此时 ActualTun 保持原值不变。
 func (c *Controller) probeTunActual() (sys.TunAdapterInfo, error) {
-	info, err := sys.ProbeTunAdapter(c.tunDeviceName())
+	c.mu.RLock()
+	baseline := c.tunBaseline
+	c.mu.RUnlock()
+
+	info, err := sys.ProbeTunAdapterWithBaseline(c.tunDeviceName(), baseline)
 	if err != nil {
 		c.mu.Lock()
 		c.tunProbeOK = false

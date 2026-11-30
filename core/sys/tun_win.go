@@ -129,6 +129,86 @@ func ProbeTunAdapter(deviceName string) (TunAdapterInfo, error) {
 	return best, nil
 }
 
+// TunAdapterBaseline 记录当前系统里所有适配器的 LUID 集合，用于「内核启动前后差集」判定。
+func TunAdapterBaseline() map[uint64]struct{} {
+	baseline := make(map[uint64]struct{})
+	addrs, err := listAdapters()
+	if err != nil {
+		return baseline
+	}
+	for _, a := range addrs {
+		baseline[a.luid] = struct{}{}
+	}
+	return baseline
+}
+
+// ProbeTunAdapterWithBaseline 在 ProbeTunAdapter 之外多一条兜底：
+// **启动内核之后新出现**的 Wintun 适配器也认定为本程序的 TUN。
+//
+// 为什么必须要有这条：mips 栈（mihomo 自研 IP 栈，v1.19.31+）自己建网卡，描述是 Wintun
+// 默认的 "Wintun Userspace Tunnel"、名字也不套用 tun.device（表现为「本地连接」），
+// 与 gvisor/mixed 经 sing-tun 建出来的 "Meta Tunnel" 完全不同。只按描述认，就会把自家
+// 网卡当成"别人的适配器"忽略掉，界面永远停在「启动中」——这正是 mips 下"卡住"的全部原因。
+//
+// 差集里只接受 Wintun 类描述，避免把启动期间冒出来的其它虚拟网卡算进来。
+func ProbeTunAdapterWithBaseline(deviceName string, baseline map[uint64]struct{}) (TunAdapterInfo, error) {
+	info, err := ProbeTunAdapter(deviceName)
+	if err == nil || !errors.Is(err, ErrTunAdapterNotFound) || len(baseline) == 0 {
+		return info, err
+	}
+
+	addrs, listErr := listAdapters()
+	if listErr != nil {
+		return info, err
+	}
+
+	var best TunAdapterInfo
+	found := false
+	for _, a := range addrs {
+		if _, existed := baseline[a.luid]; existed {
+			continue
+		}
+		if !looksLikeWintunAdapter(a.description) {
+			continue
+		}
+		candidate := TunAdapterInfo{
+			DeviceName:  a.friendlyName,
+			Description: a.description,
+			IfIndex:     a.ifIndex,
+			Luid:        a.luid,
+			OperStatus:  a.operStatus,
+			Up:          a.operStatus == uint32(windows.IfOperStatusUp),
+		}
+		// 同一时刻可能既有 Up 的也有 Down 的残留，优先取 Up。
+		if !found || (candidate.Up && !best.Up) {
+			best, found = candidate, true
+		}
+	}
+	if !found {
+		return info, err
+	}
+
+	best.Routes = probeTunRoutes(best.Luid, best.IfIndex)
+	if !best.Up {
+		return best, fmt.Errorf("%w: %s（启动后新建的 Wintun 适配器，尚未 Up）", ErrTunAdapterNotReady, best.Summary())
+	}
+	return best, nil
+}
+
+// looksLikeWintunAdapter 判断描述是否属于 Wintun 建出来的隧道网卡（含 mips 的默认描述）。
+func looksLikeWintunAdapter(description string) bool {
+	d := strings.ToLower(strings.TrimSpace(description))
+	if d == "" {
+		return false
+	}
+	for _, hint := range tunAdapterDescriptionHints {
+		if strings.Contains(d, hint) {
+			return true
+		}
+	}
+	return false
+}
+
 // selectTunAdapter 从适配器列表里挑出「本程序的 TUN」，判断不出就返回解释性错误。
 //
 // 抽成纯函数是为了可单测：真实 listAdapters 依赖系统状态，而"选优规则"才是历史事故的常发地。
