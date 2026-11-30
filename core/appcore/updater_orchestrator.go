@@ -350,6 +350,17 @@ func (c *Controller) ReplaceCoreWithSeed(ctx context.Context) (string, error) {
 		}
 	}
 
+	// 种子库是只读来源，必须先复制到 staging 再做原子替换。
+	// 旧实现直接把 seed/core/bin/clash.exe 当作"新文件"rename 到 core/bin，
+	// 于是种子库里的 clash.exe 被搬走、原地消失（用户报告：种子库内核触发替换后文件不见了），
+	// 之后自愈只会得到「seed 必需资产不可用」。staging 目录同时是 helper 白名单接受的来源，
+	// 所以不可写时的 helper 分支也走这一份副本。
+	stagedPath := filepath.Join(utils.GetDataDir(), "staging", "clash.exe")
+	if err := utils.CopyFileContext(ctx, seedPath, stagedPath); err != nil {
+		return "", fmt.Errorf("暂存种子内核失败: %w", err)
+	}
+	defer func() { _ = os.Remove(stagedPath) }()
+
 	c.coreLifecycleMu.Lock()
 	wasRunning := clash.IsRunning()
 	c.mu.RLock()
@@ -374,14 +385,15 @@ func (c *Controller) ReplaceCoreWithSeed(ctx context.Context) (string, error) {
 		if !c.IsCoreBinWritable() {
 			client := sys.NewHelperClient()
 			return client.ReplaceCoreFile(sys.ReplaceCoreFileParams{
-				Source: seedPath,
+				Source: stagedPath,
 				Target: targetPath,
 			})
 		}
 		if err := clash.WaitFileReleased(targetPath, 5*time.Second); err != nil {
 			return err
 		}
-		return clash.ReplaceFileWithBackup(seedPath, targetPath)
+		// stagedPath 是新副本，rename 它不会影响种子库。
+		return clash.ReplaceFileWithBackup(stagedPath, targetPath)
 	})
 
 	if replaceErr != nil {
