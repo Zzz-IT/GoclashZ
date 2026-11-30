@@ -1571,6 +1571,9 @@ func (a *App) safeQuit() {
 		}
 	}()
 
+	// 退出前记住窗口几何（隐藏路径已经存过一次，这里覆盖为退出时的真实值）。
+	a.saveWindowGeometry()
+
 	// 强制退出兜底：8秒后强制结束进程
 	go func() {
 		time.Sleep(8 * time.Second)

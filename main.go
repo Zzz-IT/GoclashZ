@@ -395,6 +395,9 @@ func main() {
 	// 👈 #2：把主窗口引用交给 App，后续所有窗口操作都不再做 GetByName 查找。
 	app.win = mainWin
 
+	// 恢复上次的窗口位置与尺寸（记录缺失/损坏时静默沿用默认值）。
+	app.restoreWindowGeometry()
+
 	// 👈 v3 没有 HideWindowOnClose：拦截关闭事件，取消关闭并隐藏窗口，等价 v2 行为。
 	// 必须用 RegisterHook 而不是 OnWindowEvent：v3.1.0 的 hooks 同步先执行、cancel 能阻断
 	// 框架内部 WindowClosing listener 的销毁；listener 是并发 goroutine，会与销毁竞态。
@@ -404,7 +407,11 @@ func main() {
 	// 窗口被判「未响应」（用户实测点 X 卡死，随后弹"关闭程序/等待程序响应"）。
 	mainWin.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		e.Cancel()
+		// 隐藏前记住窗口几何：下次启动回到同样的位置与大小。
+		app.saveWindowGeometry()
 		sys.HideWindowWin32(uintptr(mainWin.NativeWindow()))
+		// 首次隐藏给一句「已到托盘」的提示（前端只提示一次）。
+		go emitEvent("window-hidden-to-tray")
 	})
 
 	// 👈 #4：runtime 加载完成后再兜底隐藏一次。Hidden:isSilent 已在创建期去掉
