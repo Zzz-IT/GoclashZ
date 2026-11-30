@@ -182,7 +182,7 @@
     <!-- 全局模态框提示系统 -->
     <Transition name="pop">
       <div v-if="globalState.modal.show" class="modal-overlay" @click.self="handleModalCancel">
-        <div class="custom-modal-card" @click.stop>
+        <div ref="globalModalRef" class="custom-modal-card" role="dialog" aria-modal="true" :aria-label="globalState.modal.title" tabindex="-1" @click.stop>
           <div class="modal-header">
             <h3 :class="{ 'danger-text': globalState.modal.isDanger }">
               {{ globalState.modal.title }}
@@ -214,7 +214,7 @@
     <!-- 种子内核对比更新提示卡片 -->
     <Transition name="pop">
       <div v-if="showCoreSeedModal" class="modal-overlay" @click.self="handleCoreSeedCancel">
-        <div class="custom-modal-card core-seed-modal" @click.stop>
+        <div ref="coreSeedModalRef" class="custom-modal-card core-seed-modal" role="dialog" aria-modal="true" :aria-label="t('coreSeedPrompt.title')" tabindex="-1" @click.stop>
           <div class="modal-header">
             <h3>{{ t('coreSeedPrompt.title') }}</h3>
           </div>
@@ -247,7 +247,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue';
+import { ref, onMounted, onUnmounted, computed, watch, nextTick, defineAsyncComponent } from 'vue';
+import { useModalA11y } from './utils/modalA11y';
 import { App } from './api';
 import { ICONS } from './utils/icons';
 import { t, currentLocale } from './locales';
@@ -260,12 +261,14 @@ import { reportError } from './utils/report';
 import { copyText } from './utils/clipboard';
 import Sidebar from './components/Sidebar.vue';
 import Overview from './components/Overview.vue';
-import Proxies from './components/Proxies.vue';
-import Subscriptions from './components/Subscriptions.vue';
-import Connections from './components/Connections.vue';
-import Rules from './components/Rules.vue';
-import Settings from './components/Settings.vue';
-import YamlEditor from './components/YamlEditor.vue';
+// 首屏只同步加载 Sidebar + Overview；其余页面按需异步加载。
+// 静态导入 9 个页面时整包 1.06MB（vite 一直在警告），解析全部发生在首帧之前。
+const Proxies = defineAsyncComponent(() => import('./components/Proxies.vue'));
+const Subscriptions = defineAsyncComponent(() => import('./components/Subscriptions.vue'));
+const Connections = defineAsyncComponent(() => import('./components/Connections.vue'));
+const Rules = defineAsyncComponent(() => import('./components/Rules.vue'));
+const Settings = defineAsyncComponent(() => import('./components/Settings.vue'));
+const YamlEditor = defineAsyncComponent(() => import('./components/YamlEditor.vue'));
 import Toast from './components/Toast.vue';
 import { 
   startWaveSampling, 
@@ -350,6 +353,12 @@ const yamlEditorHasError = ref(false);
 const yamlEditorCursor = ref('');
 
 const showCoreSeedModal = ref(false);
+// 弹窗可访问性：ESC 关闭 + 焦点循环 + 关闭后还原焦点（读屏软件也据此识别对话框）。
+const globalModalRef = ref<HTMLElement | null>(null);
+const coreSeedModalRef = ref<HTMLElement | null>(null);
+// 关闭回调包一层：这两个 handler 在本文件后面才定义，直接传会撞上 TDZ。
+useModalA11y(computed(() => !!globalState.modal.show), () => handleModalCancel(), globalModalRef);
+useModalA11y(showCoreSeedModal, () => handleCoreSeedCancel(), coreSeedModalRef);
 const currentCoreVer = ref('');
 const seedCoreVer = ref('');
 const replacingCore = ref(false);

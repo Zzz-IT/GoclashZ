@@ -77,7 +77,7 @@
     <Teleport to="body">
     <Transition name="pop">
       <div v-if="showAddModal" class="modal-overlay" @click.self="showAddModal = false">
-        <div class="custom-modal-card" style="overflow: visible;" @click.stop>
+        <div ref="ruleModalRef" class="custom-modal-card" style="overflow: visible;" role="dialog" aria-modal="true" :aria-label="modalTitle" tabindex="-1" @click.stop>
           <div class="modal-header">
             <h3>{{ modalTitle }}</h3>
           </div>
@@ -129,6 +129,7 @@
 
 <script setup lang="ts">
 import { ref, shallowRef, onUnmounted, computed, watch, nextTick } from 'vue';
+import { useModalA11y } from '../utils/modalA11y';
 import { App } from '../api';
 import { showConfirm, showToast, globalState } from '../store';
 import { ICONS } from '../utils/icons';
@@ -187,6 +188,9 @@ const debouncedQuery = ref('');
 let searchTimer: ReturnType<typeof setTimeout>;
 
 const showAddModal = ref(false);
+// 弹窗可访问性：ESC 关闭 + 焦点循环 + 关闭后还原焦点。
+const ruleModalRef = ref<HTMLElement | null>(null);
+useModalA11y(showAddModal, () => { showAddModal.value = false; }, ruleModalRef);
 const loading = ref(false);
 // P-23 / P-01：入口互斥标记（不依赖 :disabled 的重渲染时机）
 let addingRule = false;

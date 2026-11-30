@@ -115,7 +115,7 @@
       <Transition name="pop">
         <div v-if="activeModal" class="modal-overlay" @click="closeAllModals">
         <!-- 导入主入口弹窗 -->
-        <div v-if="activeModal === 'import'" class="custom-modal-card" @click.stop>
+        <div v-if="activeModal === 'import'" ref="subsModalRef" class="custom-modal-card" role="dialog" aria-modal="true" tabindex="-1" @click.stop>
           <div class="modal-header">
             <h3>{{ t('subs.importModalTitle') }}</h3>
           </div>
@@ -133,7 +133,7 @@
         </div>
 
         <!-- 导入确认/命名弹窗 -->
-        <div v-if="activeModal === 'import_confirm'" class="custom-modal-card" @click.stop>
+        <div v-if="activeModal === 'import_confirm'" ref="subsModalRef" class="custom-modal-card" role="dialog" aria-modal="true" tabindex="-1" @click.stop>
           <div class="modal-header">
             <h3>{{ isImportingRemote ? t('subs.importRemoteTitle') : t('subs.importLocalTitle') }}</h3>
           </div>
@@ -165,7 +165,7 @@
         </div>
 
         <!-- 重命名弹窗 -->
-        <div v-if="activeModal === 'rename'" class="custom-modal-card" @click.stop>
+        <div v-if="activeModal === 'rename'" ref="subsModalRef" class="custom-modal-card" role="dialog" aria-modal="true" tabindex="-1" @click.stop>
           <div class="modal-header">
             <h3>{{ t('subs.renameTitle') }}</h3>
           </div>
@@ -180,7 +180,7 @@
         </div>
 
         <!-- 删除确认弹窗 -->
-        <div v-if="activeModal === 'delete'" class="custom-modal-card" @click.stop>
+        <div v-if="activeModal === 'delete'" ref="subsModalRef" class="custom-modal-card" role="dialog" aria-modal="true" tabindex="-1" @click.stop>
           <div class="modal-header">
             <h3 class="danger-text">{{ t('subs.menuDelete') }}</h3>
           </div>
@@ -205,6 +205,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
+import { useModalA11y } from '../utils/modalA11y';
 import { App } from '../api';
 import * as clash from '../../bindings/goclashz/core/clash';
 import { Events } from '@wailsio/runtime';
@@ -223,6 +224,9 @@ const emit = defineEmits<{
 }>();
 
 const activeModal = ref<'import' | 'import_confirm' | 'rename' | 'delete' | null>(null);
+// 四个弹窗共用同一个卡片节点，ESC 一律走已有的 closeAllModals。
+const subsModalRef = ref<HTMLElement | null>(null);
+useModalA11y(computed(() => activeModal.value !== null), () => closeAllModals(), subsModalRef);
 const targetId = ref('');
 const targetName = ref('');
 const renameValue = ref('');

@@ -36,16 +36,17 @@
     </div>
 
     <Teleport to="body">
-    <Transition name="pop"><div class="modal-overlay" v-if="showDbModal" @click.self="showDbModal = false"><div class="custom-modal-card" @click.stop><div class="modal-header"><h3>{{ t('settings.update.editModalTitle', { name: dbTitles[editingDb.type] || '' }) }}</h3></div><div class="modal-body"><input type="text" class="modal-input" v-model="editingDb.link" style="text-align: left;" @keyup.enter="saveDbLink" /><div class="modal-footer"><button class="action-btn flex-1" @click="showDbModal = false">{{ t('common.cancel') }}</button><button class="primary-btn accent-btn flex-1" @click="saveDbLink">{{ t('common.save') }}</button></div></div></div></div></Transition>
+    <Transition name="pop"><div class="modal-overlay" v-if="showDbModal" @click.self="showDbModal = false"><div ref="dbModalRef" class="custom-modal-card" role="dialog" aria-modal="true" tabindex="-1" @click.stop><div class="modal-header"><h3>{{ t('settings.update.editModalTitle', { name: dbTitles[editingDb.type] || '' }) }}</h3></div><div class="modal-body"><input type="text" class="modal-input" v-model="editingDb.link" style="text-align: left;" @keyup.enter="saveDbLink" /><div class="modal-footer"><button class="action-btn flex-1" @click="showDbModal = false">{{ t('common.cancel') }}</button><button class="primary-btn accent-btn flex-1" @click="saveDbLink">{{ t('common.save') }}</button></div></div></div></div></Transition>
     </Teleport>
     <Teleport to="body">
-    <Transition name="pop"><div v-if="showCoreUpdateConfirm" class="modal-overlay" @click="cancelCoreUpdateConfirm"><div class="custom-modal-card" @click.stop><div class="modal-header"><h3>{{ t('settings.update.newVersionFound') }}</h3></div><div class="modal-body"><p class="global-modal-msg" v-html="t('settings.update.newVersionMsg', { remote: globalState.componentUpdate.coreUpdateInfo.remote, local: globalState.componentUpdate.coreUpdateInfo.local })"></p><div class="modal-footer"><button class="action-btn flex-1" @click="cancelCoreUpdateConfirm">{{ t('common.cancel') }}</button><button class="primary-btn accent-btn flex-1" @click="executeCoreUpdate">{{ t('settings.update.updateNow') }}</button></div></div></div></div></Transition>
+    <Transition name="pop"><div v-if="showCoreUpdateConfirm" class="modal-overlay" @click="cancelCoreUpdateConfirm"><div ref="coreUpdateModalRef" class="custom-modal-card" role="dialog" aria-modal="true" tabindex="-1" @click.stop><div class="modal-header"><h3>{{ t('settings.update.newVersionFound') }}</h3></div><div class="modal-body"><p class="global-modal-msg" v-html="t('settings.update.newVersionMsg', { remote: globalState.componentUpdate.coreUpdateInfo.remote, local: globalState.componentUpdate.coreUpdateInfo.local })"></p><div class="modal-footer"><button class="action-btn flex-1" @click="cancelCoreUpdateConfirm">{{ t('common.cancel') }}</button><button class="primary-btn accent-btn flex-1" @click="executeCoreUpdate">{{ t('settings.update.updateNow') }}</button></div></div></div></div></Transition>
     </Teleport>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useModalA11y } from '../utils/modalA11y';
 import { App } from '../api';
 import { Events } from '@wailsio/runtime';
 import { globalState, showAlert, showConfirm, showToast } from '../store';
@@ -65,6 +66,11 @@ const helperStatus = ref<any>({ installed: false, running: false, reachable: fal
 const helperLoading = ref(false);
 const showCoreUpdateConfirm = ref(false);
 const showDbModal = ref(false);
+// 弹窗可访问性：ESC 取消；焦点循环与还原交给 useModalA11y。
+const dbModalRef = ref<HTMLElement | null>(null);
+const coreUpdateModalRef = ref<HTMLElement | null>(null);
+useModalA11y(showDbModal, () => { showDbModal.value = false; }, dbModalRef);
+useModalA11y(showCoreUpdateConfirm, () => { cancelCoreUpdateConfirm(); }, coreUpdateModalRef);
 const editingDb = ref({ type: '', link: '' });
 const dbFileInfo = ref<Record<string, any>>({});
 const unsubs: (() => void)[] = [];

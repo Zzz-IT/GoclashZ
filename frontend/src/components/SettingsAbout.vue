@@ -164,7 +164,7 @@
     <Teleport to="body">
     <Transition name="pop">
       <div v-if="showRestoreModal" class="modal-overlay" @click.self="showRestoreModal = false">
-        <div class="custom-modal-card" style="overflow: visible;" @click.stop>
+        <div ref="restoreModalRef" class="custom-modal-card" style="overflow: visible;" role="dialog" aria-modal="true" :aria-label="t('settings.about.restoreTitle')" tabindex="-1" @click.stop>
           <div class="modal-header">
             <h3>{{ t('settings.about.restoreTitle') }}</h3>
           </div>
@@ -204,6 +204,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { useModalA11y } from '../utils/modalA11y';
 import { App } from '../api';
 import { Browser, Events } from '@wailsio/runtime';
 import { globalState, showAlert, showToast, showConfirm } from '../store';
@@ -241,6 +242,9 @@ const handleLanguageChange = () => {
 };
 
 const showRestoreModal = ref(false);
+// 弹窗可访问性：ESC 关闭 + 焦点循环 + 关闭后还原焦点。
+const restoreModalRef = ref<HTMLElement | null>(null);
+useModalA11y(showRestoreModal, () => { showRestoreModal.value = false; }, restoreModalRef);
 const selectedPath = ref("");
 const restoreMode = ref("all");
 const isRestoring = ref(false);
