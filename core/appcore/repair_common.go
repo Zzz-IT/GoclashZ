@@ -56,8 +56,12 @@ func RepairCommonIssues() CommonRepairResult {
 	add := func(key string, ok bool, format string, args ...any) {
 		detail := fmt.Sprintf(format, args...)
 		steps = append(steps, CommonRepairStep{Key: key, OK: ok, Detail: detail})
+		level := "warn"
+		if ok {
+			level = "info"
+		}
 		logger.AppLogs.Add(logger.LogEntry{
-			Type:    logger.NormalizeLevel(map[bool]string{true: "info", false: "warn"}[ok]),
+			Type:    logger.NormalizeLevel(level),
 			Source:  logger.LogSourceApp,
 			Payload: fmt.Sprintf("常规问题修复[%s]: %s", key, detail),
 			Time:    time.Now().Format("15:04:05"),

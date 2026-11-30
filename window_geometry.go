@@ -26,6 +26,13 @@ func (a *App) saveWindowGeometry() {
 	if a == nil || a.win == nil {
 		return
 	}
+	// 最大化/最小化/全屏时的 Size()/Position() 不是"用户摆好的普通窗口"：
+	// 最大化会给出 (-8,-8) 加整屏尺寸，存下来下次就成了一个歪在屏幕外的大窗口。
+	// 这些状态下不覆盖已有的记忆，保留上一次的普通窗口矩形。
+	if a.win.IsMaximised() || a.win.IsMinimised() || a.win.IsFullscreen() {
+		return
+	}
+
 	width, height := a.win.Size()
 	x, y := a.win.Position()
 	if width <= 0 || height <= 0 {

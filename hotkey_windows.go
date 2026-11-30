@@ -16,6 +16,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"goclashz/core/appcore"
@@ -50,18 +51,27 @@ const hotkeyQuitAccelerator = "Ctrl+Alt+Q"
 // hotkeyQuitConfirmWindow 是热键退出的二次确认窗口：第一次按键只提示，窗口期内再按一次才退出。
 const hotkeyQuitConfirmWindow = 3 * time.Second
 
-var hotkeyQuitArmedAt time.Time
+var (
+	hotkeyQuitArmedAt   time.Time
+	hotkeyQuitArmedLock sync.Mutex
+)
 
 // confirmHotkeyQuit 把一次热键按下变成「先提示、再确认」两步，避免误触直接断网。
 func (a *App) confirmHotkeyQuit() {
+	// 热键回调可能被快速连按触发两个 goroutine，这里用互斥保证"只警告一次、只退出一次"。
+	hotkeyQuitArmedLock.Lock()
 	now := time.Now()
-	if !hotkeyQuitArmedAt.IsZero() && now.Sub(hotkeyQuitArmedAt) <= hotkeyQuitConfirmWindow {
+	armed := !hotkeyQuitArmedAt.IsZero() && now.Sub(hotkeyQuitArmedAt) <= hotkeyQuitConfirmWindow
+	hotkeyQuitArmedAt = now
+	if armed {
 		hotkeyQuitArmedAt = time.Time{}
+	}
+	hotkeyQuitArmedLock.Unlock()
+
+	if armed {
 		a.safeQuit()
 		return
 	}
-
-	hotkeyQuitArmedAt = now
 	a.logApp("info", "[Hotkey] 已按下 %s，请在 %s 内再按一次确认退出", hotkeyQuitAccelerator, hotkeyQuitConfirmWindow)
 	if a == nil || a.core == nil {
 		return

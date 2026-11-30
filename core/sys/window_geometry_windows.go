@@ -36,9 +36,22 @@ func VirtualScreen() WindowRect {
 // 只在"完全看不见"时才整体搬回，其余情况保留用户原来的位置——
 // 拔掉副屏后窗口 X 是负数很常见，粗暴夹到 0 会让人以为程序改了窗口记忆。
 func ClampWindowRect(rect WindowRect) WindowRect {
-	screen := VirtualScreen()
+	return clampToScreen(rect, VirtualScreen())
+}
+
+// clampToScreen 是 ClampWindowRect 的纯逻辑部分（便于单测）。
+func clampToScreen(rect, screen WindowRect) WindowRect {
 	if screen.Width <= 0 || screen.Height <= 0 {
 		return rect
+	}
+
+	// 先夹尺寸再判位置：尺寸超过当前屏幕时（换了小屏），按原尺寸居中会把窗口
+	// 又推出去一截。
+	if rect.Width > screen.Width {
+		rect.Width = screen.Width
+	}
+	if rect.Height > screen.Height {
+		rect.Height = screen.Height
 	}
 
 	visibleRight := rect.X + rect.Width - minVisibleEdge
@@ -51,14 +64,6 @@ func ClampWindowRect(rect WindowRect) WindowRect {
 	}
 	if verticallyLost {
 		rect.Y = screen.Y + (screen.Height-rect.Height)/2
-	}
-
-	// 尺寸也不能超过当前虚拟屏幕，否则标题栏/关闭按钮会被推到屏幕外。
-	if rect.Width > screen.Width {
-		rect.Width = screen.Width
-	}
-	if rect.Height > screen.Height {
-		rect.Height = screen.Height
 	}
 	return rect
 }
