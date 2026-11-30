@@ -47,11 +47,14 @@ type DiagnosticInfo struct {
 	AssetState   any `json:"assetState"`
 
 	// ---- F-A3-14 增补（均为廉价字段，不引入额外 RPC） ----
-	AppVersion string           `json:"appVersion"`
-	Goos       string           `json:"goos"`
-	Goarch     string           `json:"goarch"`
-	LogDir     string           `json:"logDir"`
-	LogFiles   []DiagnosticFile `json:"logFiles,omitempty"`
+	AppVersion string `json:"appVersion"`
+	Goos       string `json:"goos"`
+	Goarch     string `json:"goarch"`
+	// WebView2Version 是窗口渲染引擎（Edge WebView2 Runtime）的版本；
+	// 空字符串表示没读到（未安装或注册表不可读）。
+	WebView2Version string           `json:"webView2Version"`
+	LogDir          string           `json:"logDir"`
+	LogFiles        []DiagnosticFile `json:"logFiles,omitempty"`
 	// LogStats 是日志子系统自身的健康计数（丢弃/落盘/环容量，F-A3-20）。
 	LogStats logger.Stats `json:"logStats"`
 }
@@ -103,6 +106,7 @@ func GetDiagnosticInfo() DiagnosticInfo {
 		Goos:              runtime.GOOS,
 		Goarch:            runtime.GOARCH,
 		LogDir:            logDir(),
+		WebView2Version:   sys.GetWebView2Version(),
 	}
 
 	// Helper Service Status

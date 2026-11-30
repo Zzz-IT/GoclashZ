@@ -76,6 +76,7 @@ var servicesV3Assignment = map[string]string{
 	"RemoveUpdateTask":               "UpdateService",
 	"RenameConfig":                   "CoreService",
 	"ReorderSubs":                    "CoreService",
+	"RepairCommonIssues":             "AppService",
 	"RepairCoreLayout":               "AppService",
 	"RepairDataDirMigration":         "AppService",
 	"RepairDataDirPermission":        "AppService",

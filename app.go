@@ -957,6 +957,13 @@ func (a *App) RepairRuntimeAssets() runtimeassets.RuntimeAssetStatus {
 	return status
 }
 
+// RepairCommonIssues 一键处理常见问题（诊断页的「修复常见问题」）：
+// 残留 TUN 幽灵设备节点、缺失/损坏的运行组件、残留系统代理、过期资产锁、过期暂存副本。
+// 全部动作幂等，单步失败不影响其它步骤，结果按项返回给 UI 展示。
+func (a *App) RepairCommonIssues() appcore.CommonRepairResult {
+	return appcore.RepairCommonIssues()
+}
+
 // RepairRuntimeAssetsAsync 在后台重写全部运行组件，并用 RepairAssetProgress 汇报进度，
 // 完成后推送已注册的 runtime-assets-status 事件（前端会据此刷新状态）。
 // 重复调用是幂等的：已经在跑时直接返回当前进度（F-A0-04 / F-A1-17）。

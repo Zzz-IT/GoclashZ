@@ -128,6 +128,38 @@
       </div>
 
       <div class="glass-card setting-group ui-surface-group">
+        <div class="setting-item" id="set-diag-webview2">
+          <div class="info">
+            <h4>{{ t('settings.diagnostics.webview2') }}</h4>
+            <p>{{ t('settings.diagnostics.webview2Desc') }}</p>
+            <p v-if="webview2Old" class="row-note is-bad">
+              {{ t('settings.diagnostics.webview2Old', { min: WEBVIEW2_MIN_MAJOR }) }}
+            </p>
+          </div>
+          <span class="status-pill" :class="webview2Tone">{{ webview2Label }}</span>
+        </div>
+      </div>
+
+      <div class="glass-card setting-group ui-surface-group">
+        <div class="setting-item" id="set-diag-repair">
+          <div class="info">
+            <h4>{{ t('settings.diagnostics.repairTitle') }}</h4>
+            <p>{{ t('settings.diagnostics.repairDesc') }}</p>
+          </div>
+          <button class="action-btn accent-btn" :disabled="repairing" @click="handleRepair">
+            {{ repairing ? t('settings.diagnostics.repairRunning') : t('settings.diagnostics.repairBtn') }}
+          </button>
+        </div>
+        <template v-if="repairSteps.length">
+          <div class="divider"></div>
+          <div v-for="step in repairSteps" :key="step.key" class="repair-row" :class="{ 'is-bad': !step.ok }">
+            <span class="verdict-dot" :class="step.ok ? 'ok' : 'bad'"></span>
+            <span class="repair-text">{{ step.detail }}</span>
+          </div>
+        </template>
+      </div>
+
+      <div class="glass-card setting-group ui-surface-group">
         <div class="setting-item" id="set-diag-export">
           <div class="info">
             <h4>{{ t('settings.diagnostics.export') }}</h4>
@@ -161,8 +193,22 @@ const diag = ref<any>(null);
 const loading = ref(true);
 const failed = ref(false);
 const exporting = ref(false);
+const repairing = ref(false);
+const repairSteps = ref<{ key: string; ok: boolean; detail: string }[]>([]);
 const emptyValue = '—';
+// Chromium 109 起 backdrop-filter 与 DirectComposition 合成才稳定；更旧的运行时会出现
+// 模糊失效、过渡掉帧、窗口透明度异常，这里只做提示，不阻断使用。
+const WEBVIEW2_MIN_MAJOR = 109;
 let inflight = false;
+
+const webview2Version = computed(() => String(diag.value?.webView2Version || '').trim());
+const webview2Major = computed(() => {
+  const major = Number.parseInt(String(webview2Version.value).split('.')[0] || '', 10);
+  return Number.isFinite(major) ? major : 0;
+});
+const webview2Old = computed(() => webview2Major.value > 0 && webview2Major.value < WEBVIEW2_MIN_MAJOR);
+const webview2Label = computed(() => webview2Version.value || t('settings.diagnostics.missing'));
+const webview2Tone = computed(() => (!webview2Version.value || webview2Old.value ? 'bad' : 'ok'));
 
 const load = async () => {
   if (inflight) return;
@@ -245,6 +291,28 @@ const copyPath = async (value?: string) => {
   }
   // U-18：统一走 utils/clipboard（成功/失败文案都由它给，避免各页自拼、一处硬编码 ✗）
   await copyText(text);
+};
+
+const handleRepair = async () => {
+  if (repairing.value) return;
+  repairing.value = true;
+  try {
+    const result = await App.RepairCommonIssues();
+    repairSteps.value = result?.steps || [];
+    const total = repairSteps.value.length;
+    const ok = repairSteps.value.filter((step) => step.ok).length;
+    showToast(
+      t('settings.diagnostics.repairDone', { ok, total }),
+      result?.ok ? 'success' : 'info'
+    );
+    await load();
+  } catch (error) {
+    reportError(error, 'diagnostics.repair');
+    const u = toUserError(error);
+    void showAlert(displayErrorMessage(error), t('common.error'), true, u.detail);
+  } finally {
+    repairing.value = false;
+  }
 };
 
 const handleExport = async () => {
@@ -347,6 +415,12 @@ p { margin: 0; font-size: 0.85rem; color: var(--text-sub); max-width: 100%; line
 }
 .row-note { margin-top: 4px; font-size: 0.78rem; color: var(--text-muted); }
 .row-note.is-bad { color: var(--danger); }
+
+/* 「修复常见问题」的逐项结果：复用结论卡的点 + 文案，保持同一套判断语言 */
+.repair-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; }
+.repair-row.is-bad { color: var(--danger); }
+.repair-text { font-size: 0.82rem; color: var(--text-sub); line-height: 1.45; }
+.repair-row.is-bad .repair-text { color: var(--danger); }
 
 @media (max-width: 720px) {
   .env-tag { display: none; }

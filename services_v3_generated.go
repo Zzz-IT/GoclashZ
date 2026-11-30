@@ -111,6 +111,11 @@ func (s *AppService) RepairCoreLayout() error {
 	return s.app.RepairCoreLayout()
 }
 
+// RepairCommonIssues 一键处理常见问题（诊断页「修复常见问题」入口）。
+func (s *AppService) RepairCommonIssues() appcore.CommonRepairResult {
+	return s.app.RepairCommonIssues()
+}
+
 func (s *AppService) GetStartupTaskInfo() (sys.StartupTaskInfo, error) {
 	return s.app.GetStartupTaskInfo()
 }
