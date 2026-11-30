@@ -17,9 +17,8 @@
         <div class="status-meta">
           <span class="micro-title">{{ t('overview.serviceStatus') }}</span>
           <h2 class="status-heading">{{ consoleServiceTitle }}</h2>
-          <span class="version-tag">{{ t('overview.coreVersion', { version: globalState.version || 'Core' }) }}</span>
-          <!-- 启动阶段：TUN 最长要几十秒，只写"启动中"等于没有信息 -->
-          <span v-if="tunStageLabel" class="tun-stage-hint">{{ tunStageLabel }}</span>
+          <!-- 启动阶段就占用版本号这一行：不额外加高度，也不把上面的卡片撑高 -->
+          <span class="version-tag">{{ tunStageLabel || t('overview.coreVersion', { version: globalState.version || 'Core' }) }}</span>
           <!-- 启动超时兜底：与其让"启动中..."无限转，不如明确说清"还没完成，可点击重试" -->
           <button v-if="startStuck" type="button" class="start-stuck-hint" @click="retryPendingStart">
             {{ t('overview.startStuckHint') }}
@@ -535,11 +534,4 @@ const runModeWorker = async (targetMode: string) => {
 .seg-item { flex: 1; text-align: center; padding: 10px 4px; min-height: 40px; display: flex; align-items: center; justify-content: center; font-size: 0.9rem; font-weight: 600; color: var(--text-main); cursor: pointer; z-index: 1; transition: 0.3s; word-break: keep-all; }
 .seg-item.active { color: var(--ui-accent-fg); }
 .seg-slider { position: absolute; top: 4px; bottom: 4px; width: calc(33.33% - 8px); margin-left: 4px; background: var(--ui-accent-block); border-radius: var(--ui-radius-sm); z-index: 0; transition: left 0.3s cubic-bezier(0.4,0,0.2,1); }
-.tun-stage-hint {
-  display: block;
-  margin-top: 2px;
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-
 </style>
