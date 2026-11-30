@@ -601,7 +601,7 @@ func (s *BehaviorStore) Default() AppBehavior {
 		ColorDelay:         false,
 		DelayRetention:     true,
 		DelayRetentionTime: "long",
-		LogLevel:           "error",
+		LogLevel:           "warning",
 		AppLogLevel:        "info",
 		HideLogs:           false,
 		SubUA:              "clash-verge",

@@ -799,6 +799,8 @@ func (c *Controller) ensureCoreRunningWithDesiredState(ctx context.Context, desi
 
 	// TUN 模式：确保 helper 服务就绪（可被调用方 ctx 打断，见 F-A2-09）
 	if desired.Tun {
+		// 阶段进度：先告诉 UI 在等后台服务，避免几十秒的「启动中」完全没有信息。
+		c.emitTunStage(TunStageHelper)
 		if err := c.EnsureHelperReadyWithContext(ctx, "tun-start"); err != nil {
 			return err
 		}
@@ -1241,6 +1243,14 @@ const (
 	providerPollInterval = 250 * time.Millisecond
 )
 
+// emitTunStage 把 TUN 启动阶段推给 UI（失败静默：进度提示不是功能本身）。
+func (c *Controller) emitTunStage(stage string) {
+	if c == nil || c.events == nil || stage == "" {
+		return
+	}
+	c.events.Emit(EventTunStage, map[string]string{"stage": stage})
+}
+
 // tunDeviceName 返回当前 TUN 设置里的设备名。
 // 读取失败时退回内置默认值（探测仍可通过适配器描述 "Meta Tunnel" 命中）。
 func (c *Controller) tunDeviceName() string {
@@ -1298,11 +1308,14 @@ func (c *Controller) waitForTunAdapter(ctx context.Context) error {
 		timeout = tunAdapterPollInterval
 	}
 	deadline := time.Now().Add(timeout)
+	// 内核已经起来了，接下来是在等 wintun 建卡：这是最长的一段，明确告诉 UI。
+	c.emitTunStage(TunStageCore)
 
 	var lastErr error
 	for {
 		if info, err := c.probeTunActual(); err == nil {
 			c.logInfo("TUN 适配器已就绪: %s", info.Summary())
+			c.emitTunStage(TunStageReady)
 			return nil
 		} else {
 			/* 这里不再区分"设备不存在"和"存在但没 Up"：

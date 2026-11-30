@@ -293,6 +293,9 @@ export const globalState = reactive({
   // pending：只控制重复点击，不影响亮灭
   systemProxyPending: false,
   tunPending: false,
+  // tunStage：后端 tun-stage 事件推送的启动阶段（helper / core / ready），
+  // 用于把「启动中」变成「正在启动内核 / 正在创建网卡」。
+  tunStage: '',
   controlRevision: 0,
   version: '',
   appVersion: '',
@@ -1238,6 +1241,26 @@ async function setupStore(): Promise<void> {
   // 3. 初始化刷新出站 IP，并注册各种事件触发刷新
   refreshOutboundIP();
   
+  // TUN 启动阶段：只更新提示文案，不参与控制流；未知 stage 一律忽略。
+  eventUnsubs.push(Events.On("tun-stage", ({ data }: { data: { stage?: string } }) => {
+    const stage = String(data?.stage || '');
+    if (stage === 'helper' || stage === 'core' || stage === 'ready') {
+      globalState.tunStage = stage;
+    }
+  }));
+
+  // 首次隐藏到托盘时给一句提示，避免新用户以为程序退出了（每台机器只提示一次）。
+  eventUnsubs.push(Events.On("window-hidden-to-tray", () => {
+    const flag = 'goclashz.trayHintShown';
+    try {
+      if (localStorage.getItem(flag)) return;
+      localStorage.setItem(flag, '1');
+    } catch {
+      return;
+    }
+    showToast(t('overview.trayHint'), 'info', { duration: 5200 });
+  }));
+
   eventUnsubs.push(Events.On("core-restarted", () => scheduleOutboundIPRefresh('core-restarted', { force: true, delay: 1500, reason: 'core-restarted' })));
   ['geoip', 'geosite', 'mmdb', 'asn'].forEach(key => {
     eventUnsubs.push(Events.On(`geo-update-${key}-success`, () => scheduleOutboundIPRefresh(`geo-${key}`, { force: true, delay: 1500, reason: `geo-${key}` })));
