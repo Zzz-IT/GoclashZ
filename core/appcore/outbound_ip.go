@@ -347,6 +347,15 @@ func (c *Controller) getOutboundIPInternal() (OutboundIPResult, error) {
 
 	if result.Preferred == "" {
 		result.Message = "所有检测站点均不可达或检测超时"
+		/* 全局模式下这条通用文案会误导：用户以为是网络/程序坏了，实际是 GLOBAL 选中的
+		   出口节点不通（订阅里的占位节点就是 127.0.0.1）。这里把节点名带进结论。 */
+		if behavior := c.Behavior.Get(); behavior.ActiveMode == "global" {
+			if node, ok := c.Offline.Get(behavior.ActiveConfig, "GLOBAL"); ok && node != "" {
+				result.Message = fmt.Sprintf("全局模式出口「%s」不可用：所有检测站点均不可达或检测超时", node)
+			} else {
+				result.Message = "全局模式尚未选定可用出口：所有检测站点均不可达或检测超时"
+			}
+		}
 		if c.appLogger != nil {
 			c.appLogger.AddApp(logger.LogEntry{
 				Type:    "error",

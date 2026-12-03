@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -2779,6 +2780,10 @@ func (c *Controller) validateProxySelection(ctx context.Context, groupName, node
 }
 
 func (c *Controller) syncGlobalSelectionOnModeEnter(ctx context.Context, profileID string) {
+	// 快速路径只负责"立刻选中看起来对的那个"，可用性由后台兜底再确认一次：
+	// 记录可能是占位节点（127.0.0.1）或已失效节点，快速路径看不出来。
+	defer func() { go c.ensureGlobalExitSelected(context.Background(), profileID) }()
+
 	// 🚀 核心逻辑：
 	// 优先寻找已有的 GLOBAL 持久化记录
 	// 如果没有，则寻找一个有效的手动可选组的选择作为兜底同步
@@ -2804,6 +2809,126 @@ func (c *Controller) syncGlobalSelectionOnModeEnter(ctx context.Context, profile
 	if err := c.selectGlobalProxyIfValid(ctx, targetNode); err != nil {
 		c.logError("进入全局模式同步失败: %v", err)
 	}
+}
+
+// globalExitCandidates 给出「全局模式该选哪个出口」的确定性候选顺序：
+//  1. 该 profile 上次在全局模式下的选择（尊重用户手动选过的）
+//  2. 其它用户可选组（Selector / Fallback）的当前选择，按组名排序保证结果稳定
+//  3. GLOBAL 列表里第一个非 DIRECT/REJECT 节点
+//
+// 旧实现直接遍历 map 取第一个，Go 的 map 顺序随机，同一次切换可能选到不同节点。
+func (c *Controller) globalExitCandidates(profileID string, globalGroup map[string]interface{}) []string {
+	seen := make(map[string]struct{})
+	candidates := make([]string, 0, 8)
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" || name == "DIRECT" || name == "REJECT" {
+			return
+		}
+		if _, ok := seen[name]; ok {
+			return
+		}
+		seen[name] = struct{}{}
+		candidates = append(candidates, name)
+	}
+
+	if node, ok := c.Offline.Get(profileID, "GLOBAL"); ok {
+		add(node)
+	}
+
+	selections := c.Offline.Snapshot(profileID)
+	groupNames := make([]string, 0, len(selections))
+	for name := range selections {
+		if name == "GLOBAL" {
+			continue
+		}
+		groupNames = append(groupNames, name)
+	}
+	sort.Strings(groupNames)
+	for _, groupName := range groupNames {
+		add(selections[groupName])
+	}
+
+	if all, ok := globalGroup["all"].([]interface{}); ok {
+		for _, v := range all {
+			if name, ok := v.(string); ok {
+				add(name)
+			}
+		}
+	}
+	return candidates
+}
+
+// ensureGlobalExitSelected 保证「以全局模式运行」时 GLOBAL 有一个真正可用的出口。
+//
+// 触发场景（2026-12-03 反馈）：换配置文件后内核按新配置以 mode=global 重启，mihomo 会把
+// GLOBAL 默认落在代理列表首位；订阅里常见「剩余流量 / 套餐到期」这类占位节点（server 指向
+// 127.0.0.1:6666），被选中时全部流量（含 DNS 与出站 IP 检测）都进死端口，表现为
+// 「IP 刷新失败、代理完全不可用」，而新节点其实是通的。
+//
+// 旧逻辑只有 syncGlobalSelectionOnModeEnter（仅"切换模式"时触发）且只校验"名字在不在 GLOBAL
+// 里"，既不校验可达性，换配置也不会跑。这里改成：任何以 global 运行的路径都可以调用，
+// 按固定顺序逐个尝试「选中 + 1.2 秒延迟测试」，第一个通的就用；全都不通则保留一个并提示。
+func (c *Controller) ensureGlobalExitSelected(parent context.Context, profileID string) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	if !clash.IsRunning() || c.Behavior.Get().ActiveMode != "global" {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(parent, 25*time.Second)
+	defer cancel()
+
+	data, err := clash.GetInitialDataWithContext(ctx)
+	if err != nil {
+		c.logWarn("全局出口兜底：读取内核代理组失败: %v", err)
+		return
+	}
+	groups, ok := data["groups"].(map[string]interface{})
+	if !ok {
+		return
+	}
+	raw, ok := groups["GLOBAL"]
+	if !ok {
+		return
+	}
+	globalGroup, ok := raw.(map[string]interface{})
+	if !ok {
+		return
+	}
+
+	candidates := c.globalExitCandidates(profileID, globalGroup)
+	if len(candidates) == 0 {
+		c.notify("warn", "GLOBAL_EXIT_UNREACHABLE", "全局模式没有可用的出口节点，请在节点页手动选择一个", "appcore")
+		return
+	}
+
+	const maxAttempts = 6
+	for i, name := range candidates {
+		if i >= maxAttempts {
+			break
+		}
+		if !proxyGroupContainsNode(globalGroup, name) {
+			continue
+		}
+		if err := clash.SelectProxyWithContext(ctx, "GLOBAL", name); err != nil {
+			continue
+		}
+		delay, delayErr := clash.GetProxyDelay(ctx, name, "http://cp.cloudflare.com/generate_204", 1200)
+		if delayErr == nil && delay > 0 {
+			c.Offline.Mark(profileID, "GLOBAL", name)
+			c.logInfo("全局出口已选定: %s (%dms)", name, delay)
+			return
+		}
+	}
+
+	// 全都不通：仍然选定第一个候选，并把结论告诉用户，否则界面只会显示一句
+	// 「IP 刷新失败」，用户无从判断是节点问题还是程序问题。
+	fallback := candidates[0]
+	_ = clash.SelectProxyWithContext(ctx, "GLOBAL", fallback)
+	c.notify("warn", "GLOBAL_EXIT_UNREACHABLE",
+		fmt.Sprintf("全局模式没有可用出口节点（已临时使用 %s），请在节点页手动选择一个", fallback), "appcore")
 }
 
 func (c *Controller) SelectOfflineProxyWithModeSync(
@@ -2904,6 +3029,9 @@ func (c *Controller) applyStoredProxySelections(ctx context.Context, profileID s
 				c.logError("回放 GLOBAL 出口失败: %v", err)
 			}
 		}
+		// 换配置后新 profile 可能根本没有 GLOBAL 记录，内核会默认落在代理列表首位
+		// （常见是订阅里的占位节点）；已有记录也可能指向失效节点。两种情况都靠这里兜底。
+		go c.ensureGlobalExitSelected(context.Background(), profileID)
 	}
 }
 
