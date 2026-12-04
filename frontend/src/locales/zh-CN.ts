@@ -602,6 +602,7 @@ export default {
       stack: '堆栈 (Stack)',
       stackFollow: '跟随配置文件',
       stackMips: 'MIPS (推荐)',
+      stackMipsNote: 'mihomo 自研 IP 栈，性能更好；若遇到个别连接卡住或起不来，可切到 gvisor 再试',
       congestion: 'TCP 拥塞控制算法',
       congestionMipsOnly: '仅在 MIPS 协议栈下生效',
       congestionRecommended: '推荐',

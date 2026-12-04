@@ -24,7 +24,7 @@
           <button class="action-btn" @click="installDriver(true)" :disabled="isInstalling || tunStatus.hasWintun">{{ isInstalling ? t('settings.tun.processing') : (tunStatus.hasWintun ? t('settings.tun.driverInstalled') : t('settings.tun.driverInstallBtn')) }}</button>
         </div>
         <div class="divider"></div>
-        <div class="setting-item" id="set-tun-stack"><div class="info"><h4>{{ t('settings.tun.stack') }}</h4></div><ModernSelect v-model="tunConfig.stack" :options="stackOptions" @change="saveTun" :disabled="!tunStatus.hasWintun || loading" /></div>
+        <div class="setting-item" id="set-tun-stack"><div class="info"><h4>{{ t('settings.tun.stack') }}</h4><p v-if="tunConfig.stack === 'mips'" class="status-msg">{{ t('settings.tun.stackMipsNote') }}</p></div><ModernSelect v-model="tunConfig.stack" :options="stackOptions" @change="saveTun" :disabled="!tunStatus.hasWintun || loading" /></div>
         <Transition :name="isInitialized ? 'dropdown' : ''">
           <div v-if="tunConfig.stack === 'mips'" class="congestion-sub-items">
             <div class="divider"></div>

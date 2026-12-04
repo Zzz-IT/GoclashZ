@@ -602,6 +602,7 @@ export default {
       stack: 'Pile réseau',
       stackFollow: 'Suivre la configuration',
       stackMips: 'MIPS (Recommandé)',
+      stackMipsNote: 'Pile IP propre à mihomo, plus rapide ; passez à gvisor si certaines connexions bloquent ou si TUN ne démarre pas',
       congestion: 'Contrôleur de congestion TCP',
       congestionMipsOnly: 'Uniquement disponible avec la pile MIPS',
       congestionRecommended: 'Recommandé',

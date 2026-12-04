@@ -602,6 +602,7 @@ export default {
       stack: '堆疊 (Stack)',
       stackFollow: '跟隨設定檔',
       stackMips: 'MIPS (推薦)',
+      stackMipsNote: 'mihomo 自研 IP 堆疊，效能更好；若遇到個別連線卡住或起不來，可切到 gvisor 再試',
       congestion: 'TCP 擁塞控制演算法',
       congestionMipsOnly: '僅在 MIPS 堆疊下生效',
       congestionRecommended: '推薦',

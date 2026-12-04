@@ -602,6 +602,7 @@ export default {
       stack: 'Сетевой стек',
       stackFollow: 'Следовать конфигурации',
       stackMips: 'MIPS (Рекомендуется)',
+      stackMipsNote: 'Собственный IP-стек mihomo, быстрее; переключитесь на gvisor, если соединения зависают или TUN не запускается',
       congestion: 'Контроль перегрузки TCP',
       congestionMipsOnly: 'Доступно только со стеком MIPS',
       congestionRecommended: 'Рекомендуется',

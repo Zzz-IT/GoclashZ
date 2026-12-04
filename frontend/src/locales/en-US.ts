@@ -602,6 +602,7 @@ export default {
       stack: 'Network Stack',
       stackFollow: 'Follow Config',
       stackMips: 'MIPS (Recommended)',
+      stackMipsNote: 'mihomo\'s own IP stack — faster; switch to gvisor if some connections stall or TUN fails to start',
       congestion: 'TCP Congestion Controller',
       congestionMipsOnly: 'Only available with MIPS stack',
       congestionRecommended: 'Recommended',

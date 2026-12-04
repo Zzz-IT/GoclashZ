@@ -602,6 +602,7 @@ export default {
       stack: 'ネットワークスタック',
       stackFollow: '設定ファイルに従う',
       stackMips: 'MIPS (推奨)',
+      stackMipsNote: 'mihomo 独自の IP スタックで高速。一部の接続が止まる、または TUN が起動しない場合は gvisor に切り替えてください',
       congestion: 'TCP輻輳制御アルゴリズム',
       congestionMipsOnly: 'MIPS スタックでのみ有効',
       congestionRecommended: '推奨',
